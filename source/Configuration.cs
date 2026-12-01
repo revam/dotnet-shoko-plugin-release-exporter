@@ -2,11 +2,14 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.ComponentModel.DataAnnotations;
 using System.IO;
+using System.Threading.Tasks;
 using Shoko.Abstractions.Config;
 using Shoko.Abstractions.UI.Attributes;
 using Shoko.Abstractions.UI.Enums;
 using Shoko.Abstractions.Extensions;
 using Shoko.Abstractions.Plugin;
+using Shoko.Abstractions.ScheduledActions;
+using Shoko.Abstractions.ScheduledActions.Services;
 using Shoko.Abstractions.Video;
 
 namespace Shoko.Plugin.ReleaseExporter;
@@ -93,30 +96,39 @@ public class Configuration : IReleaseInfoProviderConfiguration, IPluginConfigura
     public List<string> ReleaseLocationTemplates { get; set; } = ["%managed_folder_root%%file_path_no_ext%%release_extension%"];
 
     /// <summary>
-    /// Exports all releases.
+    /// Queues the "Export Releases" scheduled action.
     /// </summary>
-    /// <param name="exporter"></param>
-    /// <returns></returns>
+    /// <param name="scheduledActions">The scheduled action service.</param>
+    /// <returns>Whether the export was queued, or why not.</returns>
     [CustomAction(
         Theme = DisplayColorTheme.Secondary,
         DisableWhenMemberIsSet = nameof(IsExporterEnabled),
         DisableWhenSetTo = false
     )]
-    public ConfigurationActionResult ExportAll(ReleaseExporter exporter)
-        => exporter.ExportAll();
+    public ConfigurationActionResult ExportAll(IScheduledActionService scheduledActions)
+        => Queue<ExportReleasesAction>(scheduledActions, "Export queued.");
 
     /// <summary>
-    /// Purges all exported release files.
+    /// Queues the "Purge Exported Releases" scheduled action.
     /// </summary>
-    /// <param name="exporter"></param>
-    /// <returns></returns>
+    /// <param name="scheduledActions">The scheduled action service.</param>
+    /// <returns>Whether the purge was queued, or why not.</returns>
     [CustomAction(
         Theme = DisplayColorTheme.Danger,
         DisableWhenMemberIsSet = nameof(IsExporterEnabled),
         DisableWhenSetTo = false
     )]
-    public ConfigurationActionResult PurgeAll(ReleaseExporter exporter)
-        => exporter.PurgeAll();
+    public ConfigurationActionResult PurgeAll(IScheduledActionService scheduledActions)
+        => Queue<PurgeReleasesAction>(scheduledActions, "Purge queued.");
+
+    private static ConfigurationActionResult Queue<TAction>(IScheduledActionService scheduledActions, string queued) where TAction : class, IScheduledAction
+    {
+        if (scheduledActions.GetScheduledAction<TAction>() is not { } action)
+            return new("The scheduled action is not registered.", DisplayColorTheme.Warning);
+
+        var refusal = Task.Run(() => scheduledActions.InvokeAsync(action.ID)).GetAwaiter().GetResult();
+        return refusal is null ? new(queued) : new(refusal.Reason, DisplayColorTheme.Warning);
+    }
 
     /// <summary>
     /// Get the release file path for a video file.

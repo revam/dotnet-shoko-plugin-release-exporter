@@ -8,7 +8,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Newtonsoft.Json;
 using Shoko.Abstractions.Config;
-using Shoko.Abstractions.UI.Enums;
 using Shoko.Abstractions.Plugin;
 using Shoko.Abstractions.Video.Events;
 using Shoko.Abstractions.Video.Release;
@@ -323,28 +322,31 @@ public class ReleaseExporter : IHostedService
     }
 
     /// <summary>
-    /// Exports release info for all videos to the file system. Only one
-    /// instance of this operation can run at a time; concurrent calls will
-    /// be skipped.
+    /// Why a bulk export or purge cannot start now, or <c>null</c> when it can.
     /// </summary>
-    public ConfigurationActionResult ExportAll()
+    internal string? GetBulkOperationRefusal()
     {
-        var config = _configProvider.Load();
-        if (!config.IsExporterEnabled)
-            return new("Exporting is disabled!", DisplayColorTheme.Warning);
+        if (!_configProvider.Load().IsExporterEnabled)
+            return "Exporting is disabled.";
 
-        var val = Interlocked.CompareExchange(ref _isRunningBulkOperation, 1, 0);
-        if (val is 1)
-            return new("An export operation is already running!", DisplayColorTheme.Important);
-        else if (val is 2)
-            return new("A purge operation is already running!", DisplayColorTheme.Important);
-
-        Task.Factory.StartNew(ExportAllInternal).ConfigureAwait(false);
-        return new("Export Started!");
+        return Volatile.Read(ref _isRunningBulkOperation) switch
+        {
+            1 => "An export is already running.",
+            2 => "A purge is already running.",
+            _ => null,
+        };
     }
 
-    private void ExportAllInternal()
+    /// <summary>
+    /// Exports the release of every video with one next to each of its files,
+    /// leaving files that already hold the same release alone.
+    /// </summary>
+    /// <param name="progress">The share of the videos done, from 0 to 100.</param>
+    /// <param name="token">Stops the export between two videos.</param>
+    /// <exception cref="InvalidOperationException">Exporting is disabled, or another bulk operation is running.</exception>
+    internal void ExportAll(IProgress<decimal> progress, CancellationToken token)
     {
+        BeginBulkOperation(1);
         try
         {
             _logger.LogInformation("Started exporting release info for all videos.");
@@ -353,8 +355,12 @@ public class ReleaseExporter : IHostedService
             var totalSkipped = 0;
             var totalErrored = 0;
             var totalReadOnly = 0;
-            foreach (var video in _videoService.GetAllVideos())
+            var videos = _videoService.GetAllVideos().ToList();
+            for (var index = 0; index < videos.Count; index++)
             {
+                token.ThrowIfCancellationRequested();
+                progress.Report(index * 100m / videos.Count);
+                var video = videos[index];
                 if (video.ReleaseInfo is not { } releaseInfo)
                     continue;
 
@@ -405,6 +411,7 @@ public class ReleaseExporter : IHostedService
                 }
             }
 
+            progress.Report(100);
             _logger.LogInformation("Export all completed. Exported: {Exported}, Skipped: {Skipped}, Errored: {Errored}, Read-Only Warnings: {ReadOnly}", totalExported, totalSkipped, totalErrored, totalReadOnly);
         }
         finally
@@ -414,27 +421,15 @@ public class ReleaseExporter : IHostedService
     }
 
     /// <summary>
-    /// Purges all exported release info files from the file system. Only one
-    /// bulk operation can run at a time; concurrent calls will be skipped.
+    /// Deletes every exported release file, and the folders it leaves empty up
+    /// to the managed folder or the data folder.
     /// </summary>
-    public ConfigurationActionResult PurgeAll()
+    /// <param name="progress">The share of the videos done, from 0 to 100.</param>
+    /// <param name="token">Stops the purge between two videos.</param>
+    /// <exception cref="InvalidOperationException">Exporting is disabled, or another bulk operation is running.</exception>
+    internal void PurgeAll(IProgress<decimal> progress, CancellationToken token)
     {
-        var config = _configProvider.Load();
-        if (!config.IsExporterEnabled)
-            return new("Exporting is disabled!", DisplayColorTheme.Warning);
-
-        var val = Interlocked.CompareExchange(ref _isRunningBulkOperation, 2, 0);
-        if (val is 1)
-            return new("An export operation is already running!", DisplayColorTheme.Important);
-        else if (val is 2)
-            return new("A purge operation is already running!", DisplayColorTheme.Important);
-
-        Task.Factory.StartNew(PurgeAllInternal).ConfigureAwait(false);
-        return new("Purge Started!");
-    }
-
-    private void PurgeAllInternal()
-    {
+        BeginBulkOperation(2);
         try
         {
             _logger.LogInformation("Started purging release info for all videos.");
@@ -446,8 +441,12 @@ public class ReleaseExporter : IHostedService
                 _applicationPaths.DataPath,
                 .. _videoService.GetAllManagedFolders().Select(m => m.Path)
             ]);
-            foreach (var video in _videoService.GetAllVideos())
+            var videos = _videoService.GetAllVideos().ToList();
+            for (var index = 0; index < videos.Count; index++)
             {
+                token.ThrowIfCancellationRequested();
+                progress.Report(index * 100m / videos.Count);
+                var video = videos[index];
                 if (video.Files is not { Count: > 0 } locations)
                     continue;
 
@@ -481,11 +480,27 @@ public class ReleaseExporter : IHostedService
                 }
             }
 
+            progress.Report(100);
             _logger.LogInformation("Purge all completed. Deleted: {Deleted}, Skipped: {Skipped}, Errored: {Errored}", totalDeleted, totalSkipped, totalErrored);
         }
         finally
         {
             Interlocked.Exchange(ref _isRunningBulkOperation, 0);
         }
+    }
+
+    /// <summary>
+    /// Marks a bulk operation as running, one at a time.
+    /// </summary>
+    /// <param name="kind">1 for an export, 2 for a purge.</param>
+    /// <exception cref="InvalidOperationException">Exporting is disabled, or another bulk operation is running.</exception>
+    private void BeginBulkOperation(int kind)
+    {
+        if (!_configProvider.Load().IsExporterEnabled)
+            throw new InvalidOperationException("Exporting is disabled.");
+
+        var running = Interlocked.CompareExchange(ref _isRunningBulkOperation, kind, 0);
+        if (running is not 0)
+            throw new InvalidOperationException(running is 1 ? "An export is already running." : "A purge is already running.");
     }
 }

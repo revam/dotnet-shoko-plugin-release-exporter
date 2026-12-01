@@ -8,7 +8,7 @@ A [Shoko](https://shokoanime.com/) plugin that imports releases from and exports
 - **Export Releases** — Saves release metadata to the file system whenever a release is matched or updated.
 - **Relocation Support** — Moves exported release files alongside video files when they are relocated.
 - **Deletion Cleanup** — Optionally deletes physical release files when a release or video is removed.
-- **Bulk Actions** — Export all existing releases or purge all exported release files on demand.
+- **Bulk Actions** — Export all existing releases or purge all exported release files, as the scheduled actions "Export Releases" and "Purge Exported Releases". They have no trigger by default: run them from the configuration page, from the scheduled actions list or `POST /api/v3/Action/Scheduled/{id}`, or give them a schedule.
 - **Customizable Paths** — Configure release file extension and location templates to suit your library layout.
 
 ## Installation
