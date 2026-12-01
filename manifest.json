@@ -17,6 +17,25 @@
   "is_meta": false,
   "releases": [
     {
+      "version": "1.2.0",
+      "tag": "v1.2.0",
+      "released_at": "2026-12-01T04:23:44.6687795Z",
+      "channel": "Stable",
+      "release_notes": "Export and purge are now scheduled actions, \u0022Export Releases\u0022 and \u0022Purge Exported Releases\u0022, grouped under the plugin\u0027s name. They run on the queue, show their progress and can be cancelled. Only one of the two runs at a time, and neither runs while exporting is turned off.\n\nNeither has a schedule by default. You can still start them with the buttons in the plugin\u0027s settings, run them from the scheduled actions list, run them over REST with \u0060POST /api/v3/Action/Scheduled/{id}\u0060, or give them a schedule. From the scheduled actions list, Purge asks for confirmation first.\n\nRequires Shoko Server 6.0.0 or later.",
+      "is_meta": false,
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.0",
+          "url": "https://github.com/revam/dotnet-shoko-plugin-release-exporter/releases/download/v1.2.0/ReleaseExporter-v1.2.0-any.zip",
+          "checksum": "sha256:e5da77710ffcd0a81c280e1b7cbdd0ec6344d7a38f23ded1447a389fdf554d2c",
+          "packed_size": 43108,
+          "unpacked_size": 101569
+        }
+      ]
+    },
+    {
       "version": "1.1.2",
       "tag": "v1.1.2",
       "released_at": "2026-11-15T00:59:43.7270097Z",
